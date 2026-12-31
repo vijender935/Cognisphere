@@ -10,11 +10,6 @@ import tools
 
 
 def test_end_to_end_agent_mcp_workflow(monkeypatch):
-    """
-    End-to-End Test proving:
-    USER REQUEST -> AGENT -> LLM -> MCP TOOL CALL -> TOOL RESULT -> AGENT ->
-    FINAL RESPONSE
-    """
     tools.init_db()
 
     mcp_tool_schema = {

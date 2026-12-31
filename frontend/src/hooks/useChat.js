@@ -87,7 +87,7 @@ export default function useChat({API,chats,setChats,active,setActive,text,setTex
          }
        }catch(err){
          if(attempt===3599)throw err;
-         // Temporary network loss must not cancel the server-side job.
+
        }
      }
    }catch{

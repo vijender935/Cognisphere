@@ -20,15 +20,12 @@ jobs:
         with:
           node-version: 22
 
-      # Capacitor 8 requires JDK 21 for its Android build.
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
-      # The legacy Android "tools" package no longer exists.
-      # Capacitor 8 targets Android SDK 36.
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:

@@ -1,4 +1,3 @@
-"""PostgreSQL database backend for the Personal AI Assistant."""
 from __future__ import annotations
 import os
 

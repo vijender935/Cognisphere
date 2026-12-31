@@ -1,4 +1,3 @@
-"""Single-account authentication for the Personal AI Assistant."""
 from __future__ import annotations
 import base64,hashlib,hmac,os,secrets,time
 from datetime import datetime,timezone
@@ -49,7 +48,6 @@ def setup_account(display_name,email,password):
     return account_public()
 
 def login_rate_limited(key: str, limit: int = 8, window_seconds: int = 900) -> bool:
-    """Atomically rate-limit login attempts in PostgreSQL across all app instances."""
     now = _now()
     bucket = f"{key}:{now // window_seconds}"
     with connect() as con:

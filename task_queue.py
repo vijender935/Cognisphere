@@ -1,14 +1,3 @@
-"""Free-tier in-process job runner.
-
-Jobs are durable in PostgreSQL, while execution happens inside the existing
-Render Free web service. No paid Background Worker or Redis/Key Value broker
-is required.
-
-Important limitation: Render Free web services can restart or spin down after
-15 minutes without inbound traffic, so this runner cannot guarantee execution
-through a platform restart. Pending jobs remain in PostgreSQL and are recovered
-when the service receives another request.
-"""
 from __future__ import annotations
 
 import logging
@@ -39,7 +28,6 @@ def _run(job_id: str) -> None:
 
 
 def enqueue_chat_job(job_id: str) -> Future:
-    """Queue a chat job on the single in-process worker."""
     with _lock:
         existing = _futures.get(job_id)
         if existing and not existing.done():
@@ -50,7 +38,6 @@ def enqueue_chat_job(job_id: str) -> Future:
 
 
 def recover_pending_jobs() -> int:
-    """Re-submit durable jobs that are not terminal after a process restart."""
     jobs = list_jobs(statuses=["queued", "retrying"], limit=100)
     for job in jobs:
         enqueue_chat_job(job["id"])

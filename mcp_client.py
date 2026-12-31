@@ -1,10 +1,3 @@
-"""MCP orchestration layer built on the official MCP Python SDK.
-
-The application deliberately delegates multi-server connection lifecycle,
-tool aggregation, name collision handling, and tool dispatch to
-mcp.ClientSessionGroup instead of maintaining a parallel custom transport
-orchestration implementation.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -30,9 +23,6 @@ logger = logging.getLogger(__name__)
 _DISCOVERY_CACHE = {"key": None, "expires_at": 0.0, "schemas": []}
 _LAST_DIAGNOSTICS = []
 _CURRENT_SERVER_NAME: ContextVar[str] = ContextVar("mcp_server_name", default="")
-# Per-server cooldowns prevent a remote MCP server from being hammered after
-# authentication failures or rate limiting. The cooldown lives only for the
-# current process; the persistent tool catalog remains in _DISCOVERY_CACHE.
 _DISCOVERY_BACKOFF: dict[str, tuple[float, str]] = {}
 
 
@@ -78,7 +68,6 @@ def _component_name(tool_name, _server_info):
 
 
 def _oauth_access_token(config):
-    """Return a stored OAuth access token for a persistent connector, if any."""
     if not getattr(config, "connector_id", None):
         return None
     try:
@@ -89,13 +78,6 @@ def _oauth_access_token(config):
 
 
 def _request_headers(config):
-    """Build request headers, including a persisted OAuth bearer token.
-
-    ClientSessionGroup currently accepts static headers rather than an
-    httpx.Auth provider, so persisted MCP OAuth tokens must be bridged into
-    the header-based ServerParameters path. Direct tool execution uses the
-    same headers.
-    """
     headers = dict(config.headers or {})
     if not any(str(key).lower() == "authorization" for key in headers):
         token = _oauth_access_token(config)
@@ -149,9 +131,6 @@ def _server_params(config):
     if not config.url:
         raise ValueError(f"MCP server {config.name!r} has no URL.")
 
-    # Re-validate at connect time (not just at registration time) so a
-    # connector whose DNS record changes after being saved (DNS rebinding)
-    # can't be used to reach a private/local address later.
     from connectors import validate_connector_url
 
     try:
@@ -176,13 +155,6 @@ def _server_params(config):
 
 
 def _groq_json_schema(schema, *, nullable=False):
-    """Normalize MCP JSON Schema for Groq tool calling.
-
-    MCP schemas commonly model optional arguments as ordinary primitive types.
-    Some Groq tool-calling models emit null for omitted optional arguments.
-    Groq validates generated arguments against the supplied schema before
-    returning the response, so optional properties must explicitly allow null.
-    """
     if not isinstance(schema, dict):
         return {"type": "object", "properties": {}}
 
@@ -251,12 +223,6 @@ def _groq_json_schema(schema, *, nullable=False):
 
 
 def _configs_by_component_name(configs):
-    """Index configs by both persisted and component-safe server names.
-
-    ClientSessionGroup keys are generated through _component_name(), which
-    sanitizes connector names for safe tool identifiers. The persisted
-    connector name must still be preserved for configuration lookups.
-    """
     indexed = {}
     for config in configs:
         indexed[config.name] = config
@@ -412,10 +378,6 @@ def discover_tool_schemas():
     )
     _LAST_DIAGNOSTICS[:] = diagnostics
 
-    # Keep the last known-good tool catalog when a server temporarily rejects
-    # tools/list (for example a global rate limit). The agent can still execute
-    # a previously discovered tool through _call_group_tool(), which no longer
-    # performs a second tools/list request.
     if diagnostics and _DISCOVERY_CACHE.get("key") == key:
         stale = list(_DISCOVERY_CACHE.get("schemas", []))
         if stale:
@@ -440,9 +402,6 @@ def discover_tool_schemas():
                 sorted(failed_servers),
             )
 
-    # Only replace the cache with a genuinely usable catalog. This prevents a
-    # transient discovery/rate-limit failure from poisoning the 60-second cache
-    # with an empty tool list.
     if schemas or not diagnostics:
         _DISCOVERY_CACHE.update(key=key, expires_at=now + ttl, schemas=list(schemas))
     elif _DISCOVERY_CACHE.get("key") != key:
@@ -466,13 +425,6 @@ def _content_to_text(result):
 
 
 async def _call_group_tool(name, arguments):
-    """Call one MCP tool without doing a fresh tools/list discovery.
-
-    ClientSessionGroup.connect_to_server() performs tool discovery for the
-    connected server. That is useful for aggregation, but it is unnecessary
-    for an already-selected tool and can trigger server-side rate limits on
-    every execution. The v2 Client can call a known tool directly.
-    """
     if not name.startswith("mcp__"):
         raise ValueError("Not an MCP tool.")
     qualified = name[len("mcp__") :]
@@ -499,12 +451,6 @@ async def _call_group_tool(name, arguments):
                 terminate_on_close=True,
             )
             async with Client(transport) as client:
-                # MCP 2026-07-28 clients mirror x-mcp-header annotated
-                # arguments (e.g. GitHub's owner/repo) into Mcp-Param-*
-                # headers only after the tool has been listed. Do not skip
-                # this list_tools() call even though we already have a cached
-                # model-facing schema; the SDK needs the live tool definition
-                # to build the protocol headers.
                 await client.list_tools()
                 result = await client.call_tool(
                     original_tool_name,
@@ -519,8 +465,6 @@ async def _call_group_tool(name, arguments):
             sse_read_timeout=max(timeout, 300.0),
         )
         async with Client(transport) as client:
-            # Keep the live tool definition in the SDK client so it can emit
-            # required Mcp-Param-* headers for x-mcp-header arguments.
             await client.list_tools()
             result = await client.call_tool(
                 original_tool_name,

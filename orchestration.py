@@ -1,4 +1,3 @@
-"""Deterministic planning helpers for Personal AI Agent orchestration."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -58,12 +57,6 @@ _MEMORY_TERMS = {
     "meri preference", "what did i tell you",
 }
 
-# Read-vs-write intent signals used by select_relevant_tools(). Generic
-# parameter keys (owner, repo, path...) exist on almost every GitHub MCP
-# tool, so plain keyword-overlap scoring alone cannot tell a read request
-# ("repo inspect karo") apart from a write request ("branch banao"). These
-# sets let the selector nudge mutation tools below read tools when the goal
-# only signals read intent, instead of relying on alphabetical tie-breaking.
 _READ_INTENT_TERMS = {
     "inspect", "analyse", "analyze", "check", "review", "explain",
     "batao", "dikhao", "dekho", "samjhao", "padho", "list", "show",
@@ -74,12 +67,6 @@ _MUTATION_TOOL_TERMS = {
     "branch", "merge", "close", "approve", "assign", "comment",
     "label", "release", "tag", "fork", "trash", "copy",
 }
-# Small, deliberately modest penalty: enough to break ties so a mutation
-# tool sorts below an equally/more relevant read tool (fixing the
-# create_branch-beats-get_file_contents bug), without being large enough to
-# zero out a mutation tool that has real keyword relevance of its own (e.g.
-# "check repository issues" should still surface both a list and a create
-# issue tool if both genuinely match).
 _MUTATION_PENALTY = 2
 
 
@@ -134,8 +121,6 @@ def validate_tool_result(result: object) -> ToolResult:
     lowered = content.lower()
     if lowered.startswith(("tool error", "mcp tool error", "unknown tool", "error:")):
         return ToolResult(False, content, recoverable=True)
-    # Some remote MCP connectors surface HTTP failures as plain text instead
-    # of setting the MCP isError flag. Route common failures through recovery.
     if any(
         marker in lowered
         for marker in (
@@ -167,7 +152,6 @@ def recovery_instruction(tool_name: str, result: ToolResult) -> str:
 
 
 def _tokenize(text: str) -> set[str]:
-    """Normalize arbitrary tool metadata and user text into comparable terms."""
     import re
 
     expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(text or ""))
@@ -182,10 +166,6 @@ def _tool_metadata(schema: dict) -> tuple[str, str, str]:
     fn = schema.get("function", {}) if isinstance(schema, dict) else {}
     name = str(fn.get("name", ""))
 
-    # Preserve BOTH the MCP server identity and the underlying tool name.
-    # Example:
-    #   mcp__GitHub__create_issue
-    # must match a request containing "GitHub" as well as "issue".
     qualified = name.removeprefix("mcp__")
     if "__" in qualified:
         server_name, tool_name = qualified.split("__", 1)
@@ -215,12 +195,6 @@ def select_relevant_tools(
     goal: str,
     max_tools: int = 8,
 ) -> list[dict]:
-    """Select tools from their advertised metadata without server-specific rules.
-
-    Relevance is derived from the current request and each tool's complete
-    advertised identity, including MCP server name, tool name, description,
-    and input metadata.
-    """
     if max_tools < 1:
         return []
 
@@ -228,10 +202,6 @@ def select_relevant_tools(
     if not goal_terms:
         return []
 
-    # Read-only requests ("repo inspect karo") should not be forced into a
-    # mutation tool just because generic parameter keys (owner, repo, path)
-    # tie the score against read tools. Only suppress mutation tools when the
-    # goal has no explicit mutation term of its own.
     read_intent = bool(goal_terms & _READ_INTENT_TERMS)
     explicit_mutation = bool(goal_terms & _MUTATION_TOOL_TERMS)
     suppress_mutations = read_intent and not explicit_mutation
@@ -274,14 +244,12 @@ def select_relevant_tools(
     return [item[2] for item in scored if item[0] > 0][:max_tools]
 
 
-# Recovery routing patch: discovery-first after failed remote tool calls.
 
 def select_mcp_tools(
     schemas: list[dict],
     goal: str,
     max_tools: int = 12,
 ) -> list[dict]:
-    """Backward-compatible MCP selector using dynamic tool metadata routing."""
     return select_relevant_tools(schemas, goal, max_tools=max_tools)
 
 
@@ -299,9 +267,6 @@ def build_execution_plan(plan: TaskPlan) -> ExecutionPlan:
         steps.append("mcp_tool_execution")
     steps.extend(["validate_tool_results", "compose_answer"])
 
-    # Keep remote tool loops bounded. A single model round may contain
-    # multiple tool calls, so 4 rounds is enough for normal multi-step work
-    # while avoiding runaway MCP/Groq request bursts.
     max_tool_rounds = (
         4 if plan.complexity in {"complex", "tool"}
         else 1

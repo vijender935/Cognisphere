@@ -1,4 +1,3 @@
-"""Semantic memory and lightweight RAG for the single-user assistant."""
 from __future__ import annotations
 import hashlib
 from config import ensure_directories
@@ -145,5 +144,4 @@ def delete_rag_source(source):
     return cur.rowcount
 
 def migrate_legacy_memory_tables():
-    """Run the PostgreSQL schema cleanup for legacy user-scoped columns."""
     init_semantic_store()

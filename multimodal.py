@@ -1,4 +1,3 @@
-"""File and multimodal helpers with optional Cloudflare R2 persistence."""
 from __future__ import annotations
 import base64,mimetypes,os
 from pathlib import Path

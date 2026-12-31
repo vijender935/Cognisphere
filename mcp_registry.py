@@ -1,4 +1,3 @@
-"""MCP server registry for the single-user assistant."""
 from __future__ import annotations
 import json,os
 from dataclasses import dataclass
