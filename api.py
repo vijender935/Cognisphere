@@ -1,4 +1,3 @@
-"""FastAPI REST API for the single-user Personal AI Assistant."""
 from __future__ import annotations
 import json,logging,os,time
 from typing import Optional,Any
@@ -46,8 +45,6 @@ init_db(); init_jobs_db(); requeue_interrupted_jobs(); init_semantic_store(); in
 
 app=FastAPI(title="Personal AI Assistant API",version="1.0.0",description="REST API for a single-user personal AI assistant.")
 configured_origins=[x.strip().rstrip("/") for x in os.getenv("CORS_ORIGINS","").split(",") if x.strip()]
-# Keep the deployed first-party frontend allowed even if CORS_ORIGINS is unset or stale.
-# Additional origins can still be supplied through CORS_ORIGINS.
 origins=list(dict.fromkeys(configured_origins+[
     "https://personal-ai-assistant-frontend.onrender.com",
     "http://localhost:3000",
@@ -336,7 +333,6 @@ def dispatch_chat(request:ChatRequest,raw_request:Request):
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503,detail="GROQ_API_KEY is not configured.")
 
-    # Attachments may require document/image processing and therefore stay on the job path.
     plan=plan_task(request.message)
     if request.attachment_paths or plan.complexity != "simple":
         job=create_job(
@@ -378,8 +374,6 @@ def create_chat_job(request:ChatRequest,raw_request:Request):
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503,detail="GROQ_API_KEY is not configured.")
 
-    # The free-tier runner executes in this same web service, so local
-    # attachments are directly available while the process remains alive.
     if request.attachment_paths:
         for path in request.attachment_paths:
             try:

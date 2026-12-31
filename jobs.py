@@ -1,8 +1,3 @@
-"""Persistent job state stored in PostgreSQL.
-
-PostgreSQL is the durable source of truth for job status and results. The
-free-tier runner executes jobs in the existing FastAPI process.
-"""
 from __future__ import annotations
 
 import json
@@ -97,7 +92,6 @@ def get_job(job_id: str) -> dict | None:
 
 
 def requeue_interrupted_jobs() -> None:
-    """Return non-terminal jobs to the queue after a process restart."""
     with connect() as con:
         con.execute(
             """UPDATE jobs SET status='queued',message='Recovered after service restart',

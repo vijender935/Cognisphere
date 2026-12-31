@@ -1,4 +1,3 @@
-"""Local tools and persistent single-user chat/memory storage."""
 from __future__ import annotations
 import ast, operator, re, shlex, subprocess
 from pathlib import Path

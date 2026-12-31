@@ -1,4 +1,3 @@
-"""CPU-friendly OCR helpers for images and scanned PDF pages."""
 from __future__ import annotations
 
 import os
@@ -8,7 +7,6 @@ _OCR_ENGINE = None
 
 
 def ocr_enabled() -> bool:
-    """OCR is opt-in because RapidOCR/ONNX can use significant RAM."""
     return os.getenv("ENABLE_OCR", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -37,13 +35,11 @@ def _result_text(result) -> list[str]:
 
 
 def ocr_image(image: str | Path | bytes) -> str:
-    """Extract readable text from an image using RapidOCR/ONNX Runtime."""
     result = _get_engine()(image)
     return "\n".join(_result_text(result))
 
 
 def ocr_pdf(path: str | Path, dpi: int = 150, max_pages: int = 50) -> str:
-    """OCR only pages that do not contain extractable PDF text."""
     import fitz
 
     parts: list[str] = []

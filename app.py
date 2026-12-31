@@ -1,4 +1,3 @@
-"""Simple local ChatGPT-style UI."""
 from __future__ import annotations
 import time
 import gradio as gr

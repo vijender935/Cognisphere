@@ -1,4 +1,3 @@
-"""Persistent MCP connector registry for the single-user Personal AI Assistant."""
 from __future__ import annotations
 
 import base64
@@ -80,11 +79,6 @@ def _decode_status(value):
     return decoded if isinstance(decoded, dict) else {}
 
 
-# --- Header encryption at rest -------------------------------------------------
-# If MCP_HEADER_ENCRYPTION_KEY is set, connector headers (which can contain
-# bearer tokens / API keys) are encrypted before being written to the
-# database. Without the key, headers fall back to plaintext storage so
-# existing local/dev setups keep working without breaking.
 _FERNET = None
 
 

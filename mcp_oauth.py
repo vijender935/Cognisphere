@@ -1,4 +1,3 @@
-"""Persistent OAuth storage and flow handling for single-user MCP connectors."""
 from __future__ import annotations
 import asyncio,json,os,secrets,time
 from dataclasses import dataclass
@@ -6,8 +5,6 @@ from urllib.parse import parse_qs,urlparse
 from config import ensure_directories
 from db import connect
 def oauth_redirect_uri():
-    # OAuth callbacks must always terminate on the API service, not the frontend.
-    # An explicit full callback URL can override deployment-specific proxying.
     explicit=os.getenv("MCP_OAUTH_REDIRECT_URI","").strip()
     if explicit:
         return explicit.rstrip("/")
@@ -28,31 +25,11 @@ def init_oauth_db():
             pass
 
 def _static_client_config(connector):
-    """Load optional pre-registered OAuth credentials for a connector.
-
-    Some MCP authorization servers, including GitHub's remote MCP server,
-    do not support dynamic client registration. Credentials therefore need
-    to be pre-registered once and supplied securely through environment
-    configuration rather than hard-coded in the application.
-
-    Expected shape:
-      MCP_OAUTH_CLIENTS_JSON={
-        "Github": {
-          "client_id": "...",
-          "client_secret": "...",
-          "token_endpoint_auth_method": "client_secret_post"
-        }
-      }
-
-    Connector id and the component-safe connector name are also accepted as
-    keys so renaming a display name is not required to use the credentials.
-    """
     raw = os.getenv("MCP_OAUTH_CLIENTS_JSON", "").strip()
     if not raw:
         return None
     try:
         data = json.loads(raw)
-        # Be tolerant of a value accidentally JSON-encoded twice in Render.
         if isinstance(data, str):
             data = json.loads(data)
     except (json.JSONDecodeError, TypeError) as exc:
@@ -63,8 +40,6 @@ def _static_client_config(connector):
     connector_name = str(connector["name"]).strip()
     safe_name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in connector_name).strip("_")
     candidates = [str(connector["id"]), connector_name, safe_name]
-    # Match connector names case-insensitively so display casing cannot
-    # silently fall back to dynamic client registration.
     normalized = {str(key).strip().casefold(): value for key, value in data.items()}
     item = next(
         (value for key in candidates if isinstance((value := data.get(key)), dict)),
@@ -99,7 +74,6 @@ def _static_client_config(connector):
 
 
 async def _prime_static_client_info(storage, connector, redirect_uri):
-    """Preload a registered OAuth client so the SDK skips DCR when configured."""
     config = _static_client_config(connector)
     import logging
     logger = logging.getLogger(__name__)
@@ -124,10 +98,7 @@ async def _prime_static_client_info(storage, connector, redirect_uri):
         scope=config.get("scope"),
         application_type="web",
     )
-    # If a previous DCR registration is being replaced by a static client,
-    # discard its tokens; refresh tokens are bound to the previous client.
     if existing and existing.client_id != client_info.client_id:
-        # Static credentials replace any stale DCR client and refresh token.
         storage._write(None, client_info.model_dump(mode="json"))
     else:
         await storage.set_client_info(client_info)
@@ -175,7 +146,6 @@ def _decrypt_secret(value):
     if not value:
         return None
     if not isinstance(value,str) or not value.startswith("enc:"):
-        # Legacy plaintext is readable for migration, but is never written back.
         return value
     try:
         return _secret_fernet().decrypt(value[4:].encode()).decode()
@@ -263,9 +233,6 @@ async def _run_flow(flow_id,flow,redirect_uri):
         from mcp.client.streamable_http import streamable_http_client
         from mcp import Client
         async def _oauth_json_accept(request):
-            # GitHub's OAuth token endpoint defaults to form-encoded responses.
-            # The MCP SDK expects an RFC 6749 JSON token response, so request
-            # JSON explicitly for any form-encoded OAuth token exchange.
             if request.headers.get("content-type", "").startswith(
                 "application/x-www-form-urlencoded"
             ):
@@ -325,7 +292,6 @@ def oauth_token_present(connector_id):
     except (TypeError,json.JSONDecodeError):return False
 
 def oauth_access_token(connector_id):
-    """Return the persisted OAuth access token for MCP HTTP requests."""
     _connector(connector_id)
     init_oauth_db()
     with connect() as con:

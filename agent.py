@@ -1,4 +1,3 @@
-"""Personal AI Agent — conversational + persistent memory + local tools."""
 from __future__ import annotations
 import json, logging, os, sys, time
 from groq import Groq
@@ -27,9 +26,6 @@ def _extract_memory_candidate(text):
     return None
 
 def build_messages(goal, session_id, rag_sources=None, memory_enabled=True, tool_budget=False):
-    # Keep the model input free of system-role instructions. Runtime context
-    # such as memory/RAG is attached to the current user request as reference
-    # data, while conversation history keeps its original roles.
     default_context = int(os.getenv("MAX_CONTEXT_CHARS", "24000"))
     tool_context = int(os.getenv("MAX_TOOL_CONTEXT_CHARS", "12000"))
     max_context_chars = max(8000, tool_context if tool_budget else default_context)
@@ -96,12 +92,6 @@ def build_messages(goal, session_id, rag_sources=None, memory_enabled=True, tool
     return messages
 
 def _tool_schemas_for(goal, web_search_enabled=True):
-    """Build a small tool catalog using live MCP metadata.
-
-    MCP discovery is independent of static intent keywords. Every non-empty
-    request is compared against the currently advertised MCP tools, so adding
-    or removing a server/tool does not require code changes.
-    """
     goal = goal.strip()
     if not goal:
         return []
@@ -130,9 +120,6 @@ def _tool_schemas_for(goal, web_search_enabled=True):
     except Exception as exc:
         logger.warning("MCP discovery unavailable: %s", exc)
 
-    # Route both local and MCP candidates through the same metadata-driven
-    # selector. Groq recommends keeping the active tool set small; the selector
-    # stays dynamic and metadata-driven rather than hardcoding server/tool names.
     routed_candidates = select_relevant_tools(
         local_candidates + mcp_candidates,
         goal,
@@ -148,7 +135,6 @@ def _tool_schemas_for(goal, web_search_enabled=True):
     return list(unique.values())
 
 def _compact_tool_schema(schema):
-    """Reduce tool-schema tokens without changing the callable contract."""
     import copy
 
     compact = copy.deepcopy(schema)
@@ -186,13 +172,6 @@ def _prepare_tool_schemas(schemas):
 
 
 def _tool_choice_for_turn(tool_schemas, task_plan, state):
-    """Choose Groq tool mode for the current execution turn.
-
-    On the first turn of an explicit tool-bearing task, require at least one
-    tool call. Once a tool has executed, return to auto so the model can either
-    call another relevant tool or compose the final answer. Ordinary chat stays
-    unchanged even when the dynamic catalog happens to contain tools.
-    """
     if not tool_schemas:
         return None
     if state.tool_calls == 0 and (
@@ -219,7 +198,6 @@ def _execute_tool(name, args):
         return f"Tool error in {name}: {type(exc).__name__}: request failed."
 
 def _expand_tools_after_failure(goal, current_schemas, failure_text):
-    """Add recovery tools from the cached MCP catalog after a tool failure."""
     try:
         from mcp_client import discover_tool_schemas
         catalog = discover_tool_schemas()
@@ -239,8 +217,6 @@ def _expand_tools_after_failure(goal, current_schemas, failure_text):
         )
     expanded = select_relevant_tools(catalog, recovery_goal, max_tools=8)
 
-    # Recovery must be discovery-first. After a failed lookup/reference
-    # operation, do not let another mutation tool win the next model round.
     recovery_discovery_terms = (
         "search", "find", "discover", "list", "lookup", "query",
         "fetch", "get", "read", "inspect", "repository", "repo",
@@ -308,15 +284,6 @@ def _runtime_context_limit():
 
 
 def _truncate_tool_content(content, limit):
-    """Truncate long tool results on a safer boundary than a raw char cut.
-
-    Directory/file-listing results are typically a JSON array of objects
-    ("},{" between entries). Cutting at an arbitrary character mid-object
-    hands the model invalid/broken JSON, which can make it re-issue the
-    identical call instead of using the still-useful partial listing. Cut
-    right after the last complete "}," boundary before the limit when one
-    exists, so the model gets a parseable (if partial) result.
-    """
     if len(content) <= limit:
         return content
     boundary = content.rfind("},{", 0, limit)
@@ -328,7 +295,6 @@ def _truncate_tool_content(content, limit):
 
 
 def _compact_runtime_messages(messages):
-    """Bound live agent context after tool results are appended."""
     limit = _runtime_context_limit()
     try:
         tool_limit = max(1000, int(os.getenv("MAX_TOOL_RESULT_CHARS", "4000")))
@@ -413,9 +379,6 @@ def run_agent(goal, session_id="default", image_urls=None, rag_sources=None, ver
         memory_enabled=memory_enabled,
         tool_budget=bool(tool_schemas),
     )
-    # A dynamically discovered MCP tool makes an otherwise "simple" task
-    # tool-bearing. Give the execution loop enough room for tool -> result ->
-    # final-answer, without changing the static planner.
     tool_round_limit = min(
         MAX_ITERATIONS,
         max(execution_plan.max_tool_rounds, 4 if tool_schemas else 1),
@@ -495,10 +458,6 @@ def run_agent(goal, session_id="default", image_urls=None, rag_sources=None, ver
                     "Do not repeat it; use a search/discovery tool or change the arguments."
                 )
             elif call_signature in successful_call_results:
-                # Same tool + same arguments already succeeded earlier this turn.
-                # Reuse the cached result instead of hitting the remote MCP server
-                # again, and tell the model plainly so it stops re-fetching the
-                # identical data instead of moving the task forward.
                 result = (
                     f"Tool '{name}' was already called with these exact arguments "
                     "earlier in this task; reuse that result instead of calling it "
@@ -536,7 +495,6 @@ def run_agent(goal, session_id="default", image_urls=None, rag_sources=None, ver
     return f"⚠️ Max tool iterations ({tool_round_limit}) reached — task incomplete reh gaya."
 
 def stream_agent(goal, session_id="default", image_urls=None, rag_sources=None, memory_enabled=True, web_search_enabled=True):
-    """Execute tools first when required, then stream the final assistant response."""
     goal = goal.strip()
     if not goal:
         yield "Please enter a message."
@@ -647,10 +605,6 @@ def stream_agent(goal, session_id="default", image_urls=None, rag_sources=None, 
                     "Do not repeat it; use a search/discovery tool or change the arguments."
                 )
             elif call_signature in successful_call_results:
-                # Same tool + same arguments already succeeded earlier this turn.
-                # Reuse the cached result instead of hitting the remote MCP server
-                # again, and tell the model plainly so it stops re-fetching the
-                # identical data instead of moving the task forward.
                 result = (
                     f"Tool '{name}' was already called with these exact arguments "
                     "earlier in this task; reuse that result instead of calling it "

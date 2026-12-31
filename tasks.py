@@ -1,4 +1,3 @@
-"""Chat job execution for the free-tier in-process runner."""
 from __future__ import annotations
 
 import logging
@@ -68,7 +67,6 @@ def _execute_once(job_id: str) -> str:
 
 
 def run_chat_job(job_id: str) -> str:
-    """Execute a durable job with bounded retries inside this process."""
     max_retries = max(0, int(os.getenv("JOB_MAX_RETRIES", "3")))
     delay = 2.0
 

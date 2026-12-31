@@ -1,10 +1,3 @@
-"""MCP server exposing the Personal AI Assistant tool layer.
-
-Run locally with:
-    mcp run mcp_server.py --transport streamable-http
-or:
-    python mcp_server.py
-"""
 from mcp.server import MCPServer
 
 from memory import index_document, search_rag
